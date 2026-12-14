@@ -51,22 +51,19 @@ local function openSocket(opt) {
         @(r) client.connect_finish(r)))
 }
 
-local function writeAll(output, bytes, cancel = null) {
+local function writeAll(output, bytes, cancel = null, flush = true) {
     // Gio borrows the string until completion. Keep it on this suspended
     // stack and let write_all_async handle partial writes (including TLS).
     local written = suspend(sqgi.gio_async(
         @(_, cb) output.write_all_async(bytes, 0, cancel, cb),
         @(r) output.write_all_finish(r)))
     if (written != bytes.len()) throw "SQL: short write"
+    if (!flush) return
     suspend(sqgi.gio_async(@(_, cb) output.flush_async(0, cancel, cb),
         @(r) output.flush_finish(r)))
 }
 
 local Stream = class extends wire.Stream {
-    _ahead = false
-    _data = ""
-    _pos = 0
-
     constructor(connection, opt) {
         base.constructor(connection, opt)
         // Allow timers and other connections to progress during SCRAM.
@@ -95,29 +92,17 @@ local Stream = class extends wire.Stream {
         suspend(io.close_async(0))
     }
 
-    function buffer() {
-        // Don't read past the server's TLS switch. Afterwards one async read
-        // can satisfy many small protocol reads without scheduling per field.
-        _ahead = true
-    }
-
     function chunk(n) {
-        if (_pos == _data.len()) {
-            local source = input, size = _ahead ? 65536 : n, token = cancel
-            local bytes = suspend(sqgi.gio_async(
-                @(_, cb) source.read_bytes_async(size, 0, token, cb),
-                @(r) source.read_bytes_finish(r)))
-            _data = bytes.get_data()
-            _pos = 0
-        }
-        if (n > _data.len() - _pos) n = _data.len() - _pos
-        _pos += n
-        return _data.slice(_pos - n, _pos)
+        local source = input, token = cancel
+        local bytes = suspend(sqgi.gio_async(
+            @(_, cb) source.read_bytes_async(n, 0, token, cb),
+            @(r) source.read_bytes_finish(r)))
+        return bytes.get_data()
     }
 
     function write(bytes) {
         pending = true
-        writeAll(output, bytes, cancel)
+        writeAll(output, bytes, cancel, flushWrites)
     }
 }
 

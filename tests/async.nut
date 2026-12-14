@@ -52,8 +52,10 @@ checkAsync({driver = "sqlite"}, async function(fails) {
     local options = {driver = "postgres", user = "u", tls = false}
     local input = Gio.MemoryInputStream.new_from_bytes(
         GLib.Bytes.new("R\0\0\0\x08\0\0\0\0Z\0\0\0\x05IT\0"))
-    local io = Gio.SimpleIOStream.new(input, Gio.MemoryOutputStream.new_resizable())
+    local sink = Gio.MemoryOutputStream.new_resizable()
+    local io = Gio.SimpleIOStream.new(input, Gio.BufferedOutputStream.new_sized(sink, 4096))
     local db = await sql.connectStreamAsync(io, options)
+    assert(sink.get_data_size() > 0)
     await fails(db.query("SELECT 1"), "unexpected end")
     assert(db.isClosed() && io.is_closed())
 })

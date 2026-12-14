@@ -1,6 +1,7 @@
 // No database or network required. Supply recorded protocol shapes through Gio.
 local sql = import("../sqsql.nut")
 local auth = import("../sqsql/auth.nut")
+local wire = import("../sqsql/wire.nut")
 local GLib = import("GLib")
 local Gio = import("Gio")
 
@@ -80,6 +81,30 @@ local function pgColumn(name, oid) {
 
 local ready = pg("Z", "I")
 local pgLogin = pg("R", "\0\0\0\0") + pg("S", "client_encoding\0UTF8\0") + ready
+// A caller's output stream can buffer even a non-TLS login. The startup
+// message must reach the peer before the first response is read.
+local sink = Gio.MemoryOutputStream.new_resizable()
+local buffered = Gio.BufferedOutputStream.new_sized(sink, 4096)
+local startup = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(pgLogin))
+local session = sql.connectStream(Gio.SimpleIOStream.new(startup, buffered),
+    {driver = "postgres", user = "u", tls = false})
+assert(sink.get_data_size() > 0)
+session.close()
+
+// Before a TLS upgrade, even a one-byte read must leave the rest for Gio.
+// Then split fields across the read-ahead boundary, including binary data.
+local payload = array(65535, "a").join("") + "\0\xff" + array(65536, "b").join("") + "end"
+local source = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new("S" + payload))
+local stream = wire.Stream(Gio.SimpleIOStream.new(source, Gio.MemoryOutputStream.new_resizable()),
+    {socket = null, cancellable = null})
+assert(stream.read(1) == "S" && source.tell() == 1)
+stream.buffer()
+assert(stream.read(65535) == payload.slice(0, 65535))
+assert(stream.read(0) == "" && stream.read(65538) == payload.slice(65535, -3))
+assert(stream.read(3) == "end")
+throws(@() stream.read(1), "unexpected end of stream")
+stream.close()
+
 local pgStart = pg("1", "") + pg("2", "")
 local pgFields = pg("T", "\0\x04" + pgColumn("n", 20) + pgColumn("n", 16) +
     pgColumn("amount", 1700) + pgColumn("missing", 25))
@@ -274,7 +299,6 @@ assert(bindPeer.sent().contains("\x10\x01\x08\0\x05\0\xfd\0\x01\0\x06\0" +
 print("MySQL and MariaDB passed\n")
 
 // Exercise a real local socket. Only the Unix socket allows full authentication here.
-local wire = import("../sqsql/wire.nut")
 local MySQL = import("../sqsql/mysql.nut")
 local windows = import("system").os.name == "windows"
 local listener = Gio.SocketListener.new()

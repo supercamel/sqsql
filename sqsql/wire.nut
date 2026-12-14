@@ -151,6 +151,10 @@ local Stream = class {
     pause = null
     secure = false
     pending = false
+    flushWrites = true
+    _ahead = false
+    _data = ""
+    _pos = 0
 
     constructor(connection, opt) {
         cancel = opt.cancellable
@@ -194,7 +198,9 @@ local Stream = class {
     }
 
     function buffer() {
-        input = Gio.BufferedInputStream.new_sized(input, 65536)
+        // Until the TLS switch is settled, read exactly the requested bytes.
+        // Afterwards both transports can decode many fields per Gio read.
+        _ahead = true
     }
 
     function chunk(n) {
@@ -204,21 +210,30 @@ local Stream = class {
     function read(n) {
         if (n < 0 || n > 67108864) throw "SQL: invalid message size"
         if (!n) return ""
-        local parts = []
-        while (n > 0) {
-            local data = chunk(n > 65536 ? 65536 : n)
-            if (!data.len()) throw "SQL: unexpected end of stream"
-            if (n == data.len() && !parts.len()) return data
-            parts.append(data)
-            n -= data.len()
+        local parts = null
+        while (true) {
+            if (_pos == _data.len()) {
+                _data = chunk(_ahead || n > 65536 ? 65536 : n)
+                if (!_data.len()) throw "SQL: unexpected end of stream"
+                _pos = 0
+            }
+            local available = _data.len() - _pos
+            if (n <= available) {
+                _pos += n
+                local last = _data.slice(_pos - n, _pos)
+                return parts == null ? last : parts.append(last).join("")
+            }
+            if (parts == null) parts = []
+            parts.append(_data.slice(_pos))
+            _pos += available
+            n -= available
         }
-        return parts.join("")
     }
 
     function write(bytes) {
         pending = true
         output.write_all(bytes, cancel)
-        output.flush(cancel)
+        if (flushWrites) output.flush(cancel)
     }
 
     // Call only after the complete response, including any error, was consumed.

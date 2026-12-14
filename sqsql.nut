@@ -144,8 +144,9 @@ local Connection = class {
     }
 }
 
-local function login(io, opt, transport) {
+local function login(io, opt, transport, flushWrites) {
     local stream = transport.Stream(io, opt)
+    stream.flushWrites = flushWrites
     try {
         local driver = opt.driver == "postgres" ? Postgres(stream) : MySQL(stream)
         driver.login(opt)
@@ -169,14 +170,16 @@ local function open(input, transport) {
         local SQLite = import(dir + "sqlite.nut")
         return Connection(SQLite(opt))
     }
-    return login(transport.openSocket(opt), opt, transport)
+    // A direct socket has no output buffer. TLS and caller-supplied
+    // streams may buffer writes and need a flush before reading a reply.
+    return login(transport.openSocket(opt), opt, transport, opt.tls)
 }
 
 local function connectStream(io, input, transport) {
     local opt = options(input)
     if (opt.driver == "sqlite") throw "SQL: SQLite does not accept a network stream"
     if (opt.socket != null) throw "SQL: socket is only valid with connect()"
-    return login(io, opt, transport)
+    return login(io, opt, transport, true)
 }
 
 local function withConnection(input, callback) {
