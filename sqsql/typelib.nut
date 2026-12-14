@@ -1,10 +1,8 @@
 // Load private introspection metadata without changing the application's GI search path.
 local Gio = import("Gio")
 local GLib = import("GLib")
-local GI = import("GIRepository", "2.0")
 local path = getstackinfos(1).src.replace("\\", "/")
 local dir = GLib.path_get_dirname(path)
-local repository = GI.Repository.get_default()
 local system = import("system")
 
 local function compile(name, libraries, source, target) {
@@ -29,6 +27,9 @@ return function(name, libraries = []) {
     local folder = dir
     if (!GLib.file_test(dir + "/" + stem + ".typelib", GLib.FileTest.is_regular)) {
         local source = dir + "/" + stem + ".gir"
+        // Ooblerg installs compiled bindings on the interpreter's GI path.
+        // Loading those directly also works without GIRepository-2.0.typelib.
+        if (!GLib.file_test(source, GLib.FileTest.is_regular)) return import(name, "1.0")
         local key = [system.os.name, system.cpu.arch, libraries.join(","), GLib.file_get_contents(source)]
         folder = GLib.get_user_cache_dir() + "/sqsql/" +
             GLib.compute_checksum_for_data(GLib.ChecksumType.sha256, key.join("\n"))
@@ -38,6 +39,7 @@ return function(name, libraries = []) {
             compile(name, libraries, source, target)
         }
     }
-    repository.require_private(folder, name, "1.0", 0)
+    local GI = import("GIRepository", "2.0")
+    GI.Repository.get_default().require_private(folder, name, "1.0", 0)
     return import(name, "1.0")
 }
