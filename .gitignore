@@ -1,0 +1,6 @@
+.sqsql-test/
+/shelf.db*
+sqsql/*.typelib
+
+/build/
+__pycache__/

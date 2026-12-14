@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block extrahead %}
+<link rel="icon" href="{{ 'assets/database.svg'|url }}" type="image/svg+xml">
+{% endblock %}
+{% block site_name %}
+<a class="brand" href="{{ nav.homepage.url|url }}">
+  <img src="{{ 'assets/database.svg'|url }}" width="36" height="36" alt="">
+  {{ config.site_name }}
+</a>
+{% endblock %}

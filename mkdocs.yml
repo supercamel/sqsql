@@ -1,0 +1,61 @@
+site_name: sqsql
+site_description: Query SQLite, MySQL, MariaDB and PostgreSQL from SQGI Squirrel.
+repo_url: https://github.com/supercamel/sqsql
+repo_name: GitHub
+edit_uri: ""
+site_dir: build/docs
+strict: true
+theme:
+  name: readthedocs
+  custom_dir: docs-theme
+  highlightjs: false
+  navigation_depth: 3
+  collapse_navigation: true
+  sticky_navigation: false
+
+plugins:
+  - search:
+      separator: '[\s(),={}/\-]+'
+hooks:
+  - tools/docs.py
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - fenced_code
+  - codehilite:
+      guess_lang: false
+  - toc:
+      permalink: true
+      toc_depth: 3
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+extra_css:
+  - assets/sqsql.css
+extra_javascript:
+  - assets/copy.js
+nav:
+  - Overview: index.md
+  - Get started:
+      - Install on Linux or Windows: start/install.md
+      - Your first SQLite database: start/sqlite.md
+      - Connect to a server: start/servers.md
+  - Guides:
+      - Write queries and read rows: guides/queries.md
+      - Commit or roll back changes: guides/transactions.md
+      - Async queries and cancellation: guides/async.md
+      - Troubleshooting: guides/troubleshooting.md
+  - Reference:
+      - API index: reference/api.md
+      - Connection options: reference/connections.md
+      - Results and data types: reference/results.md
+      - Errors and recovery: reference/errors.md
+      - Driver support and limits: reference/limits.md
+  - Contributing:
+      - Run the tests: contributing/testing.md
+      - Build the docs: contributing/docs.md

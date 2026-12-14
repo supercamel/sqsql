@@ -1,0 +1,27 @@
+# Applied only to the disposable TCP test project. Never mount the Unix test sockets.
+x-mysql-tls: &mysql-tls
+  - --ssl-ca=/testtls/ca.pem
+  - --ssl-cert=/testtls/server.pem
+  - --ssl-key=/testtls/server.key
+
+services:
+  mysql:
+    network_mode: !reset null
+    ports: ["127.0.0.1:13306:3306"]
+    volumes: !override ["${SQSQL_TLS_DIR}:/testtls:ro"]
+    command: *mysql-tls
+  mariadb:
+    network_mode: !reset null
+    ports: ["127.0.0.1:13307:3306"]
+    volumes: !override ["${SQSQL_TLS_DIR}:/testtls:ro"]
+    command: *mysql-tls
+  postgres:
+    network_mode: !reset null
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: !override ["${SQSQL_TLS_DIR}:/testtls:ro"]
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        install -o postgres -m 600 /testtls/server.key /tmp/pg.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/testtls/server.pem -c ssl_key_file=/tmp/pg.key
