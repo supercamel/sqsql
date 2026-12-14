@@ -34,13 +34,15 @@ local function parameter(value) {
     return be(text.len(), 4) + text
 }
 
+// Every query describes and executes the unnamed portal, then syncs.
+local describeExecuteSync = message("D", "P\0") + message("E", "\0\0\0\0\0") + message("S")
+
 local function extendedQuery(sql, params) {
     local bind = ["\0\0\0\0", be(params.len(), 2)]
     foreach (value in params) bind.append(parameter(value))
     bind.append("\0\0")
     // Let the server infer parameter types. Request text format in both directions.
-    return message("P", "\0" + sql + "\0\0\0") + message("B", bind.join("")) +
-        message("D", "P\0") + message("E", "\0\0\0\0\0") + message("S")
+    return message("P", "\0" + sql + "\0\0\0") + message("B", bind.join("")) + describeExecuteSync
 }
 
 local function valueOf(oid, text) {
@@ -73,12 +75,6 @@ return class {
         stream = channel
     }
 
-    function receive() {
-        local header = wire.Reader(stream.read(5))
-        local tag = header.byte(), size = header.big(4) - 4
-        return {tag = tag, body = wire.Reader(stream.read(size))}
-    }
-
     function login(opt) {
         if (opt.tls) {
             stream.write(be(8, 4) + be(80877103, 4))
@@ -91,9 +87,10 @@ return class {
         stream.write(message("", startup))
 
         local scram = null, stage = "initial"
+        local r = wire.Reader()
         while (true) {
-            local packet = receive(), r = packet.body
-            switch (packet.tag) {
+            local tag = stream.readPostgresMessage(r)
+            switch (tag) {
                 case 'E':
                     local err = serverError(r)
                     stream.reject(err.state, null, err.text)
@@ -135,18 +132,19 @@ return class {
     function execute(sql, params) {
         stream.write(extendedQuery(sql, params))
         local result = wire.result(), types = [], err = null, complete = false
+        local r = wire.Reader()
         while (true) {
-            local packet = receive(), r = packet.body
-            switch (packet.tag) {
+            local tag = stream.readPostgresMessage(r)
+            switch (tag) {
                 case '1': case '2': case 'n':           // Parse, bind, no data
                 case 'N': case 'S': case 'A': break     // Notice, parameter status, notification
                 case 'T':
                     local count = r.big(2), used = {}
                     for (local i = 0; i < count; i++) {
                         wire.addColumn(result.columns, used, r.cstring())
-                        r.take(6) // table OID and attribute
+                        r.skip(6) // table OID and attribute
                         types.append(r.big(4))
-                        r.take(8) // size, modifier and format
+                        r.skip(8) // size, modifier and format
                     }
                     r.finish()
                     break
@@ -161,7 +159,7 @@ return class {
                     result.rows.append(row)
                     break
                 case 'C': case 'I': // CommandComplete or EmptyQueryResponse
-                    if (packet.tag == 'C') result.affectedRows = affected(r.cstring())
+                    if (tag == 'C') result.affectedRows = affected(r.cstring())
                     r.finish()
                     complete = true
                     break
@@ -179,7 +177,7 @@ return class {
                     return result
                 case 'G': case 'H': case 'W':
                     throw "SQL: PostgreSQL COPY streams are unsupported"
-                default: throw "SQL: unexpected PostgreSQL response " + packet.tag.tochar()
+                default: throw "SQL: unexpected PostgreSQL response " + tag.tochar()
             }
         }
     }

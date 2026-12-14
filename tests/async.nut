@@ -1,9 +1,69 @@
 local sql = import("../sqsql.nut")
+local tasks = import("../sqsql/async.nut")
 local GLib = import("GLib")
 local Gio = import("Gio")
 local checkAsync = import("async-checks.nut")
 
 checkAsync({driver = "sqlite"}, async function(fails) {
+    // Reassemble a split length and a binary body on both runtime APIs.
+    foreach (direct in [true, false]) {
+        local parts = ["\0\0", "\0\x03" + "a\0", "\xff", ""]
+        local io = {
+            function get_input_stream() { return this }
+            function get_output_stream() { return null }
+            async function read_bytes_async(n, priority) {
+                assert(!direct && n == 65536 && priority == 0)
+                return GLib.Bytes.new(parts.remove(0))
+            }
+        }
+        if (direct) io.read_string_async <- async function(n) {
+            assert(n == 65536)
+            await sqgi.sleep(0)
+            return parts.remove(0)
+        }
+        local stream = tasks.Stream(io, {socket = null, cancellable = null})
+        stream.buffer()
+        await fails(tasks.connect(function() {
+            assert(stream.read(4) == "\0\0\0\x03")
+            assert(stream.read(3) == "a\0\xff")
+            stream.read(1)
+        }), "unexpected end of stream")
+        assert(!parts.len())
+    }
+
+    // Run the actual coroutine driver with a deterministic short writer.
+    // The first unsent byte can be NUL. Never retry a hard error.
+    foreach (mode in ["complete", "partial", "blocked", "error", "large", "buffered"]) {
+        local data = mode == "large" ? array(32769, "x").join("") : "abc\0def"
+        local attempts = 0, sent = "", writes = 0, flushes = 0
+        local io = {
+            function get_input_stream() { return null }
+            function get_output_stream() { return this }
+            function try_write(bytes, cancel) {
+                ++attempts
+                assert(cancel == null)
+                if (mode == "error") throw "closed"
+                local n = mode == "blocked" ? 0 : mode == "partial" ? 3 : bytes.len()
+                sent += bytes.slice(0, n)
+                return n
+            }
+            async function write_all_async(bytes, priority) {
+                ++writes
+                sent += bytes
+                return bytes.len()
+            }
+            async function flush_async(priority) { ++flushes }
+        }
+        local stream = tasks.Stream(io, {socket = null, cancellable = null})
+        stream.flushWrites = mode == "buffered"
+        local task = tasks.connect(function() { stream.write(data); return io })
+        if (mode == "error") await fails(task, "closed")
+        else await task
+        assert(sent == (mode == "error" ? "" : data))
+        assert(attempts == (mode == "large" || mode == "buffered" ? 0 : 1))
+        assert(writes == (mode == "complete" || mode == "error" ? 0 : 1))
+        assert(flushes == (mode == "buffered" ? 1 : 0))
+    }
     await fails(sql.connectAsync({driver = "unknown"}), "driver")
     await sql.withConnectionAsync({driver = "sqlite"}, async function(db) {
         local text = "Café 🐿\n\r\0\xff" + array(131076, "x").join("")

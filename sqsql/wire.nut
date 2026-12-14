@@ -47,49 +47,58 @@ local function be(value, width) {
 local Reader = class {
     data = null
     pos = 0
+    end = 0 // exclusive, even when data contains other packets
 
-    constructor(bytes) {
+    constructor(bytes = "") {
         data = bytes
+        end = bytes.len()
     }
 
     function left() {
-        return data.len() - pos
+        return end - pos
+    }
+
+    function skip(n) {
+        if (n < 0 || n > end - pos) throw "SQL: truncated field"
+        pos += n
     }
 
     function take(n) {
-        if (n < 0 || n > left()) throw "SQL: truncated field"
-        pos += n
-        return data.slice(pos - n, pos)
+        local start = pos
+        skip(n)
+        return data.slice(start, pos)
     }
 
     function byte() {
-        if (!left()) throw "SQL: missing byte"
+        if (pos >= end) throw "SQL: missing byte"
         return data[pos++]
     }
 
     function little(width) {
-        if (width > left()) throw "SQL: truncated integer"
+        if (width < 0 || width > end - pos) throw "SQL: truncated integer"
         local n = 0
         for (local i = 0; i < width; i++) n = n | (data[pos++] << (8 * i))
         return n
     }
 
     function big(width) {
-        if (width > left()) throw "SQL: truncated integer"
+        if (width < 0 || width > end - pos) throw "SQL: truncated integer"
         local n = 0
         for (local i = 0; i < width; i++) n = (n << 8) | data[pos++]
         return n
     }
 
     function cstring() {
-        local start = pos
-        while (pos < data.len() && data[pos] != 0) pos++
-        if (pos == data.len()) throw "SQL: missing string terminator"
-        return data.slice(start, pos++)
+        local bytes = data, i = pos, limit = end
+        while (i < limit && bytes[i] != 0) ++i
+        if (i >= limit) throw "SQL: missing string terminator"
+        local value = bytes.slice(pos, i)
+        pos = i + 1
+        return value
     }
 
     function finish() {
-        if (left()) throw "SQL: unexpected trailing bytes"
+        if (pos != end) throw "SQL: unexpected trailing bytes"
     }
 }
 
@@ -142,6 +151,8 @@ local function openSocket(opt) {
     context.pop_thread_default()
     return client.connect_finish(result)
 }
+
+local maxMessageSize = 64 * 1024 * 1024
 
 local Stream = class {
     io = null
@@ -207,14 +218,44 @@ local Stream = class {
         return input.read_bytes(n, cancel).get_data()
     }
 
+    // PostgreSQL frames have a one-byte tag and a four-byte network-order
+    // size. The size includes its own four bytes but excludes the tag.
+    function readPostgresMessage(reader) {
+        local data = _data, p = _pos
+        if (data.len() - p < 5) {
+            data = read(5)
+            p = 0
+        } else _pos = p + 5
+        local size = (data[p+1] << 24) | (data[p+2] << 16) | (data[p+3] << 8) | data[p+4]
+        readInto(reader, size - 4)
+        return data[p]
+    }
+
+    // Borrow a contiguous range from the immutable input string. Packets
+    // spanning multiple reads still go through the same reassembly path.
+    function readInto(reader, n) {
+        if (n >= 0 && n <= maxMessageSize && n <= _data.len() - _pos) {
+            reader.data = _data
+            reader.pos = _pos
+            _pos += n
+            reader.end = _pos
+        } else {
+            reader.data = read(n)
+            reader.pos = 0
+            reader.end = n
+        }
+    }
+
     function read(n) {
-        if (n < 0 || n > 67108864) throw "SQL: invalid message size"
+        if (n < 0 || n > maxMessageSize) throw "SQL: invalid message size"
         if (!n) return ""
         local parts = null
         while (true) {
             if (_pos == _data.len()) {
-                _data = chunk(_ahead || n > 65536 ? 65536 : n)
-                if (!_data.len()) throw "SQL: unexpected end of stream"
+                // An empty GBytes may expose a null data pointer.
+                local data = chunk(_ahead || n > 65536 ? 65536 : n)
+                if (data == null || !data.len()) throw "SQL: unexpected end of stream"
+                _data = data
                 _pos = 0
             }
             local available = _data.len() - _pos

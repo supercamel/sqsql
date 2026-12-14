@@ -38,6 +38,9 @@ local checkSession = async function(opt) {
     assert(value == 2 && txHandle.isClosed())
     await fails(txHandle.execute(insert, [3]), "expired")
     assert((await db.transaction(@(_) 37)) == 37)
+    // A callback may return a row with a column named after a table method.
+    local record = {get = 11, rawget = 22}
+    assert((await db.transaction(@(_) record)) == record)
 
     local sentinel = {message = "stop"}, caught = null
     try {
@@ -74,8 +77,14 @@ local checkSession = async function(opt) {
     caught = null
     try { await transaction } catch (e) { caught = e }
     assert(caught.__cancelled && caught.reason == "stop")
+    // The callback is still blocked. Rejection of the public task must
+    // leave the connection reserved, including for concurrent idle waiters.
+    local firstIdle = db.waitIdle(), secondIdle = db.waitIdle()
+    await fails(db.close(), "busy")
+    await fails(db.scalar("SELECT 1"), "busy")
     proceed.resolve(null)
     // Task cancellation is immediate. Wait for the actual ROLLBACK.
+    await sqgi.all([firstIdle, secondIdle])
     await db.waitIdle()
     local rows = await db.query("SELECT n, n FROM items ORDER BY n")
     assert(rows.len() == 2 && rows[0].n == 1 && rows[1].n_2 == 2)

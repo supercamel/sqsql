@@ -6,7 +6,12 @@ local GLib = import("GLib")
 local dir = import("system").paths.get("script_dir", GLib.path_get_dirname(__FILE__)) + "/"
 local wire = import(dir + "wire.nut")
 
+// SQGI can suspend a regular helper on the caller's async stack.
+// Older interpreters need a separate coroutine at the I/O boundary.
+local shared = "wait" in sqgi
+local wait = shared ? sqgi.wait : suspend
 local drive = async function(body) {
+    if (shared) return body()
     local thread = newthread(function() {
         try { return {value = body()} }
         catch (e) { return {error = e} }
@@ -24,6 +29,7 @@ local drive = async function(body) {
     if ("error" in step) throw step.error
     return step.value
 }
+if (shared && "inline_async" in sqgi) drive = sqgi.inline_async(drive)
 
 // Cancelling an SQGI task rejects the caller's wait immediately. The
 // coroutine still runs, so check cancellation before handing out a new
@@ -42,11 +48,11 @@ local function trackCancellation(task, state) {
 local function openSocket(opt) {
     local client = wire.socketClient(opt)
     if (opt.socket == null)
-        return suspend(sqgi.gio_async(
+        return wait(sqgi.gio_async(
             @(_, cb) client.connect_to_host_async(opt.host, opt.port, opt.cancellable, cb),
             @(r) client.connect_to_host_finish(r)))
     local address = wire.socketAddress(opt)
-    return suspend(sqgi.gio_async(
+    return wait(sqgi.gio_async(
         @(_, cb) client.connect_async(address, opt.cancellable, cb),
         @(r) client.connect_finish(r)))
 }
@@ -54,12 +60,15 @@ local function openSocket(opt) {
 local function writeAll(output, bytes, cancel = null, flush = true) {
     // Gio borrows the string until completion. Keep it on this suspended
     // stack and let write_all_async handle partial writes (including TLS).
-    local written = suspend(sqgi.gio_async(
+    local written
+    if (cancel == null) written = wait(output.write_all_async(bytes, 0))
+    else written = wait(sqgi.gio_async(
         @(_, cb) output.write_all_async(bytes, 0, cancel, cb),
         @(r) output.write_all_finish(r)))
     if (written != bytes.len()) throw "SQL: short write"
     if (!flush) return
-    suspend(sqgi.gio_async(@(_, cb) output.flush_async(0, cancel, cb),
+    if (cancel == null) wait(output.flush_async(0))
+    else wait(sqgi.gio_async(@(_, cb) output.flush_async(0, cancel, cb),
         @(r) output.flush_finish(r)))
 }
 
@@ -69,32 +78,36 @@ local Stream = class extends wire.Stream {
         // Allow timers and other connections to progress during SCRAM.
         local token = cancel
         pause = function() {
-            suspend(sqgi.sleep(0))
+            wait(sqgi.sleep(0))
             if (token != null) token.set_error_if_cancelled()
         }
     }
 
     function handshake() {
         local tls = io, token = cancel
-        suspend(sqgi.gio_async(@(_, cb) tls.handshake_async(0, token, cb),
+        wait(sqgi.gio_async(@(_, cb) tls.handshake_async(0, token, cb),
             @(r) tls.handshake_finish(r)))
     }
 
     function verify(store, peer, identity) {
         local token = cancel
-        return suspend(sqgi.gio_async(
+        return wait(sqgi.gio_async(
             @(_, cb) store.verify_chain_async(peer, Gio.TLS_DATABASE_PURPOSE_AUTHENTICATE_SERVER,
                 identity, null, 0, token, cb),
             @(r) store.verify_chain_finish(r)))
     }
 
     function close() {
-        suspend(io.close_async(0))
+        wait(io.close_async(0))
     }
 
     function chunk(n) {
+        if (cancel == null) {
+            if ("read_string_async" in input) return wait(input.read_string_async(n))
+            return wait(input.read_bytes_async(n, 0)).get_data()
+        }
         local source = input, token = cancel
-        local bytes = suspend(sqgi.gio_async(
+        local bytes = wait(sqgi.gio_async(
             @(_, cb) source.read_bytes_async(n, 0, token, cb),
             @(r) source.read_bytes_finish(r)))
         return bytes.get_data()
@@ -102,15 +115,22 @@ local Stream = class extends wire.Stream {
 
     function write(bytes) {
         pending = true
+        // A direct socket can accept a small message without a new Task.
+        // Leave TLS and supplied streams on the flushing async path.
+        if (!flushWrites && bytes.len() <= 32768 && "try_write" in output) {
+            local n = output.try_write(bytes, cancel)
+            if (n == bytes.len()) return
+            if (n) bytes = bytes.slice(n)
+        }
         writeAll(output, bytes, cancel, flushWrites)
     }
 }
 
-// An async callback may also return a plain value. In SQGI awaiting an
+// Let await distinguish Tasks from ordinary result tables. Awaiting an
 // integer would sleep for that many milliseconds.
-local function invoke(callback, db) {
+local invoke = async function(callback, db) {
     local value = callback(db)
-    return typeof value == "table" ? suspend(value) : value
+    return typeof value == "table" ? await value : value
 }
 
 local Connection
@@ -136,18 +156,23 @@ Connection = class {
         done.resolve(null)
     }
 
-    async function _run(operation) {
-        if (_active != null) throw "SQL: connection is busy"
-        if (_db == null) throw "SQL: transaction handle has expired"
-        _active = sqgi.Task()
-        local value, db = _db
-        try { value = await drive(@() operation(db)) }
-        catch (e) {
-            _release()
-            throw e
-        }
-        _release()
-        return value
+    // Keep the reservation on the same coroutine as the protocol operation.
+    // Cancelling the returned task must not release a still-busy connection.
+    function _run(operation) {
+        local owner = this
+        return drive(function() {
+            if (owner._active != null) throw "SQL: connection is busy"
+            if (owner._db == null) throw "SQL: transaction handle has expired"
+            owner._active = sqgi.Task()
+            local value
+            try { value = operation(owner._db) }
+            catch (e) {
+                owner._release()
+                throw e
+            }
+            owner._release()
+            return value
+        })
     }
 
     function close() {
@@ -178,7 +203,7 @@ Connection = class {
             return db.transaction(function(session) {
                 if (state.cancelled) throw "SQL: transaction cancelled"
                 local tx = Connection(session), value
-                try { value = invoke(callback, tx) }
+                try { value = wait(invoke(callback, tx)) }
                 catch (e) {
                     tx._expire()
                     throw e
@@ -194,7 +219,7 @@ Connection = class {
     function _expire() {
         _db = null
         if (_active == null) return false
-        suspend(_active)
+        wait(_active)
         return true
     }
 }
@@ -202,14 +227,14 @@ Connection = class {
 local function usingConnection(db, callback) {
     local value
     try {
-        value = invoke(callback, db)
+        value = wait(invoke(callback, db))
         if (db._active != null) throw "SQL: connection callback left an operation pending"
     } catch (e) {
-        if (db._active != null) suspend(db._active)
-        try { suspend(db.close()) } catch (_) {}
+        if (db._active != null) wait(db._active)
+        try { wait(db.close()) } catch (_) {}
         throw e
     }
-    suspend(db.close())
+    wait(db.close())
     return value
 }
 
@@ -225,5 +250,5 @@ local function connect(open, callback = null) {
 }
 
 return {
-    connect = connect, Stream = Stream, openSocket = openSocket, writeAll = writeAll
+    connect = connect, Stream = Stream, openSocket = openSocket, writeAll = writeAll, wait = wait
 }

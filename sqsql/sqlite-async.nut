@@ -9,6 +9,7 @@ local dir = paths.get("script_dir", GLib.path_get_dirname(__FILE__))
 local worker = GLib.build_filenamev([dir, "sqlite-worker.nut"])
 local wire = import(dir + "/wire.nut")
 local tasks = import(dir + "/async.nut")
+local wait = tasks.wait
 
 return class {
     _child = null
@@ -38,13 +39,13 @@ return class {
         _child = null
         try {
             // EOF asks the worker to finalize the connection and exit.
-            suspend(_output.close_async(0))
-            suspend(child.wait_check_async())
+            wait(_output.close_async(0))
+            wait(child.wait_check_async())
         } catch (e) {
             child.force_exit()
             throw e
         }
-        suspend(_input.close_async(0))
+        wait(_input.close_async(0))
     }
 
     function inTransaction() {
@@ -59,7 +60,7 @@ return class {
         local line = sqgi.json.stringify(args) + "\n", reply
         try {
             tasks.writeAll(_output, line)
-            local data = suspend(_input.read_line_async(0))
+            local data = wait(_input.read_line_async(0))
             if (data == null) throw "SQL: SQLite worker exited unexpectedly"
             reply = sqgi.json.parse(data)
         } catch (e) {

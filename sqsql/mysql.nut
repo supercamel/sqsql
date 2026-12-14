@@ -20,7 +20,7 @@ local function isEOF(r) {
 
 local function endOfFields(r) {
     if (!isEOF(r)) throw "SQL: expected MySQL EOF"
-    r.take(3)
+    r.skip(3)
     checkStatus(r.little(2))
 }
 
@@ -34,7 +34,7 @@ local function readOK(r, result = null) {
     local affected = values.length(r), id = values.length(r)
     if (affected == null || id == null) throw "SQL: invalid MySQL OK packet"
     checkStatus(r.little(2))
-    r.take(2) // warning count, optionally followed by server info
+    r.skip(2) // warning count, optionally followed by server info
     if (result != null) {
         result.affectedRows = count(affected)
         if (id) result.insertId = count(id)
@@ -83,14 +83,14 @@ return class {
         local r = receive()
         if (r.byte() != 10) throw "SQL: expected MySQL v10 handshake"
         r.cstring() // server version
-        r.take(4)   // connection id
+        r.skip(4)   // connection id
         local salt = r.take(8)
         r.byte()
         local caps = r.little(2)
-        r.take(3) // collation, status
+        r.skip(3) // collation, status
         caps = caps | (r.little(2) << 16)
         local authLength = r.byte()
-        r.take(10)
+        r.skip(10)
         if (!(caps & protocol41) || !(caps & secureConnection)) throw "SQL: MySQL 4.1 protocol required"
         salt += r.take(authLength > 21 ? authLength-9 : 12)
         if (r.left()) r.byte()

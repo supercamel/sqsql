@@ -53,6 +53,20 @@ local function checkCuts(driver, login, response, params = []) {
         invalidReply(driver, login, response.slice(0, i), "unexpected end of stream", params)
 }
 
+// Skipped fields obey the same packet boundary as returned fields.
+local cursor = wire.Reader("a\0b")
+cursor.skip(0)
+assert(cursor.take(1) == "a")
+foreach (size in [-1, 3, 9223372036854775807]) {
+    throws(@() cursor.skip(size), "truncated field")
+    assert(cursor.left() == 2)
+}
+cursor.skip(1)
+assert(cursor.byte() == 'b')
+cursor.skip(0)
+cursor.finish()
+throws(@() cursor.skip(1), "truncated field")
+
 // RFC 7677 section 3, including mutual authentication.
 local scram = auth.Scram("user", "rOprNGfwEbeRWgbNEkqO")
 local serverNonce = "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
@@ -105,6 +119,58 @@ assert(stream.read(3) == "end")
 throws(@() stream.read(1), "unexpected end of stream")
 stream.close()
 
+// A packet at a nonzero offset can share a buffer with the next packet.
+// The next packet begins with a NUL which must not terminate this one.
+local peerBuffer = replay("!abc\0xy\0" + payload)
+local packets = wire.Stream(peerBuffer.io, {socket = null, cancellable = null})
+packets.buffer()
+local packet = wire.Reader()
+assert(packets.read(1) == "!")
+packets.readInto(packet, 3)
+throws(@() packet.cstring(), "missing string terminator")
+foreach (width in [-1, 4, 9223372036854775807]) {
+    throws(@() packet.take(width), "truncated field")
+    throws(@() packet.big(width), "truncated integer")
+    throws(@() packet.little(width), "truncated integer")
+}
+assert(packet.left() == 3 && packet.take(3) == "abc")
+packet.finish()
+throws(@() packet.byte(), "missing byte")
+packets.readInto(packet, 0)
+packet.finish()
+throws(@() packet.cstring(), "missing string terminator")
+packets.readInto(packet, 4)
+assert(packet.cstring() == "" && packet.cstring() == "xy")
+packet.finish()
+// Reusing the reader for a fragmented packet must reset both bounds.
+packets.readInto(packet, payload.len() - 3)
+assert(packet.take(packet.left()) == payload.slice(0, -3))
+packet.finish()
+packets.readInto(packet, 3)
+assert(packet.take(3) == "end")
+packet.finish()
+packets.close()
+
+// Put the 64 KiB read boundary at every position in three consecutive
+// messages, including the empty body, length bytes and binary payload.
+local binary = "\0\xffx\0", frames = pg("1", "") + pg("D", binary) + ready
+for (local cut = 0; cut <= frames.len(); ++cut) {
+    local prefix = 65536 - cut
+    local peer = replay(payload.slice(0, prefix) + frames)
+    local channel = wire.Stream(peer.io, {socket = null, cancellable = null})
+    channel.buffer()
+    channel.read(prefix)
+    assert(channel.readPostgresMessage(packet) == '1')
+    packet.finish()
+    throws(@() packet.byte(), "missing byte")
+    assert(channel.readPostgresMessage(packet) == 'D')
+    assert(packet.take(packet.left()) == binary)
+    packet.finish()
+    assert(channel.readPostgresMessage(packet) == 'Z' && packet.byte() == 'I')
+    packet.finish()
+    channel.close()
+}
+
 local pgStart = pg("1", "") + pg("2", "")
 local pgFields = pg("T", "\0\x04" + pgColumn("n", 20) + pgColumn("n", 16) +
     pgColumn("amount", 1700) + pgColumn("missing", 25))
@@ -143,6 +209,10 @@ assert(sent.contains("\0SELECT $1, $2, $3, $4\0\0\0"))
 assert(sent.contains(text + "\0\0\0\x04" + "1.25" + "\0\0\0\x01" + "f\xff\xff\xff\xff"))
 assert(sent.split("\0ROLLBACK\0").len() == 3 && sent.split("\0COMMIT\0").len() == 2)
 assert(sent.ends_with("X\0\0\0\x04"))
+// Describe, Execute and Sync must appear once for every Parse/Bind pair.
+local trailer = pg("D", "P\0") + pg("E", "\0\0\0\0\0") + pg("S", "")
+assert(sent.split(trailer).len() > 2)
+assert(sent.split(trailer).len() == sent.split(pg("S", "")).len())
 local refusal = replay("N")
 throws(@() refusal.connect("postgres", true), "refused TLS")
 assert(refusal.sent() == "\0\0\0\x08\x04\xd2\x16\x2f")
@@ -165,8 +235,13 @@ assert(db.scalar("SELECT 'Infinity'::float8") == "Infinity")
 assert(db.scalar("SELECT 12345678901234567890.1234567890") == "12345678901234567890.1234567890")
 db.close()
 foreach (test in [
+    ["D\0\0\0\0", "invalid message size"],
     ["D\0\0\0\x03", "invalid message size"],
     ["D\x04\0\0\x05", "invalid message size"],
+    ["D\x80\0\0\0", "invalid message size"],
+    ["D\xff\xff\xff\xff", "invalid message size"],
+    [pg("T", "\0\x01n\0" + array(5, "x").join("")), "truncated field"],
+    [pg("T", "\0\x01" + pgColumn("n", 20).slice(0, -1)), "truncated field"],
     [pgFields + pg("D", "\0\x03"), "row width"],
     [boolFields + pg("D", "\0\x01\0\0\0\x02t"), "truncated field"],
     [boolFields + pg("D", "\0\x01\0\0\0\x01t!"), "trailing bytes"],
@@ -176,6 +251,7 @@ foreach (test in [
     [pgValue(20, "12\0x"), "invalid integer"],
     [pgValue(701, "1.2.3"), "invalid float"],
     [pgValue(701, "1e9999"), "invalid float"],
+    [pgStart + pg("C", "SELECT 1") + ready, "missing string terminator"],
     [pgStart + pg("n", "") + ready, "incomplete"],
     [pgRows.slice(0, -ready.len()) + pg("Z", "I!"), "trailing bytes"],
     [pgError, "unexpected end of stream"],
@@ -266,6 +342,9 @@ assert(db.scalar("SELECT 9223372036854775808") == "9223372036854775808")
 db.close()
 foreach (test in [
     [packet(2, ok), "sequence"],
+    [packet(1, "\x01") + packet(2, "\xfc\x03\0ab"), "truncated field"],
+    [packet(1, "\x01") + packet(2, "\0\0\0\0\x01n\x02x"), "truncated field"],
+    [packet(1, "\x01") + packet(2, "\0\0\0\0\x01n\0\x0c" + "12345"), "truncated field"],
     ["\0\0\0\x01", "invalid or oversized"],
     ["\xff\xff\xff\x01", "invalid or oversized"],
     [packet(1, "\xfbignored"), "LOCAL INFILE"],

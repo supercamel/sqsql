@@ -19,6 +19,11 @@ local function field(r) {
     return n == null ? null : r.take(n)
 }
 
+local function skipField(r) {
+    local n = length(r)
+    if (n != null) r.skip(n)
+}
+
 local function sized(s) {
     local n = s.len()
     if (n < 251) return n.tochar() + s
@@ -75,11 +80,11 @@ local function bind(params) {
 }
 
 local function column(r) {
-    for (local i = 0; i < 4; i++) field(r) // catalog, schema and two table names
+    for (local i = 0; i < 4; i++) skipField(r) // catalog, schema and two table names
     local name = field(r)
-    field(r) // original column name
+    skipField(r) // original column name
     if (length(r) != 12) throw "SQL: invalid MySQL column definition"
-    r.take(6) // charset and display width
+    r.skip(6) // charset and display width
     return {name = name, kind = r.byte(), unsigned = (r.little(2) & 32) != 0, scale = r.byte()}
 }
 
