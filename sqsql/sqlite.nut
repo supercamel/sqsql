@@ -1,9 +1,10 @@
 // SQLite runs in this process. All statements are prepared, stepped and finalized here.
 local GLib = import("GLib")
-local dir = GLib.path_get_dirname(getstackinfos(1).src) + "/"
+local system = import("system")
+local dir = system.paths.get("script_dir", GLib.path_get_dirname(__FILE__)) + "/"
 local wire = import(dir + "wire.nut")
 local load = import(dir + "typelib.nut")
-local windows = import("system").os.name == "windows"
+local windows = system.os.name == "windows"
 local sqlite = load("SqsqlSQLite", windows ?
     ["libsqlite3-0.dll", "libglib-2.0-0.dll"] : ["libsqlite3.so.0", "libglib-2.0.so.0"])
 

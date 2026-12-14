@@ -4,7 +4,7 @@ Serve `GET /books/dune` from a [Squeeze](https://github.com/supercamel/squeeze) 
 
 ## Run the example
 
-[Install sqsql](../start/install.md#install-with-ooblerg) and the `squeeze` module in the same SQGI installation. Use SQGI 0.3.17 or later. Enter `examples/squeeze/` in the checkout or save the files below together.
+[Install sqsql](../start/install.md#install-with-ooblerg) and the `squeeze` module in the same SQGI installation. Use SQGI 0.3.23 or later for the packaged example. Enter `examples/squeeze/` in the checkout or save the files below together.
 
 - **With the Squeeze CLI**, run `squeeze run app.nut --port 8080`. The CLI supplies the server and main loop. Only `app.nut` is needed.
 - **With the modules alone**, run `sqgi main.nut`. This starts a standalone server on a free loopback port and prints the full URL. Use that port in the commands below. This also works if the `squeeze` launcher uses a different SQGI installation.
@@ -70,10 +70,11 @@ sqgipkg3 build -p windows -a x86_64
 .\dist-windows-x86_64\BookServer\BookServer.exe
 ~~~
 
-Open the printed URL. The first request tests whether the SQLite worker can start. The launcher handles two details for packaged apps.
+Launch the package from another directory and open the printed URL. The first request starts the SQLite worker. Try `/books/missing` as well. It should return **404**.
 
-- **Worker script.** With sqsql 0.1.0, the compiled module passes a relative path to `sqlite-worker.nut`. When `SQGI_APPDIR` is set, `main.nut` changes the process working directory to `system.paths.app_share` before serving requests. Use absolute paths for application data.
-- **Interpreter.** The AppImage points `SQSQL_SQGI` at its bundled interpreter. The Windows launcher already places its `bin` directory on `PATH`.
+The build machine needs the updated sqsql scripts under `import("system").paths.modules`. The **bundled interpreter** also needs SQGI 0.3.23 or later. If the default prebuilt runtime is older, use the updated `sqgipkg3` and add a top-level `"runtime": { "source": "/path/to/sqgi" }` entry pointing to a checkout with the new runtime paths.
+
+sqsql captures the directory of `sqlite-async.nut` during import and launches its sibling with the running interpreter. Relative database paths remain relative to the launch directory. Set `SQSQL_SQGI` only to select a different compatible interpreter explicitly.
 
 ## Use a database server instead
 
@@ -99,4 +100,4 @@ For PostgreSQL, set `BOOKS_DRIVER=postgres` and use a numbered placeholder insid
 return await db.one("SELECT title FROM books WHERE slug = $1", [req.params.slug])
 ~~~
 
-For MySQL or MariaDB, set `BOOKS_DRIVER` to `mysql` or `mariadb` and keep the original `?` placeholder. Server drivers use Gio async I/O, so the SQLite worker setup in `main.nut` can be removed. TCP connections require a [Gio TLS backend and trusted certificates](../start/install.md#choose-the-runtime-dependencies) by default.
+For MySQL or MariaDB, set `BOOKS_DRIVER` to `mysql` or `mariadb` and keep the original `?` placeholder. Server drivers use Gio async I/O. TCP connections require a [Gio TLS backend and trusted certificates](../start/install.md#choose-the-runtime-dependencies) by default.

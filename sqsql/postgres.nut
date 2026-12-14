@@ -1,7 +1,6 @@
 // PostgreSQL protocol 3.0. Use the unnamed statement and portal for each query.
-local path = getstackinfos(1).src.replace("\\", "/")
-local slash = path.rfind("/")
-local dir = slash == null ? "" : path.slice(0, slash+1)
+local GLib = import("GLib")
+local dir = import("system").paths.get("script_dir", GLib.path_get_dirname(__FILE__)) + "/"
 local wire = import(dir + "wire.nut")
 local auth = import(dir + "auth.nut")
 local be = wire.be

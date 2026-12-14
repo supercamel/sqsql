@@ -58,7 +58,7 @@ In `main.nut`, write `local sql = import("sqsql.nut")`. The scripts directly und
 | PostgreSQL SCRAM | Gio reads `/dev/urandom` | Windows BCrypt via the bundled `SqsqlRandom` binding |
 | Async SQLite | `sqgi` on the executable search path | `sqgi.exe` on the executable search path |
 
-For async SQLite you can set `SQSQL_SQGI` to the full path of the SQGI executable. The worker inherits the application environment and needs the same SQLite and GI libraries.
+For async SQLite, SQGI 0.3.23 and later use the running Linux or Windows interpreter. Set `SQSQL_SQGI` to a compatible executable's full path to override it or supply a runner in an embedded host. Older source installations fall back to the script's source name and `sqgi` on `PATH`. For packaged async SQLite, use an updated sqsql module and a bundled runtime with both path properties. The worker inherits the application environment and needs the same SQLite and GI libraries.
 
 ## Prepare the GI metadata
 

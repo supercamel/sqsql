@@ -1,7 +1,8 @@
 local GLib = import("GLib")
 local Gio = import("Gio")
-local windows = import("system").os.name == "windows"
-local dir = GLib.path_get_dirname(getstackinfos(1).src)
+local system = import("system")
+local windows = system.os.name == "windows"
+local dir = system.paths.get("script_dir", GLib.path_get_dirname(__FILE__))
 local windowsRng = null
 local sha256 = GLib.ChecksumType.sha256
 local md5 = GLib.ChecksumType.md5

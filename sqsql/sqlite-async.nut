@@ -2,9 +2,13 @@
 // sqlite3_step and the busy handler can block for an arbitrary time.
 local Gio = import("Gio")
 local GLib = import("GLib")
-local dir = GLib.path_get_dirname(getstackinfos(1).src) + "/"
-local wire = import(dir + "wire.nut")
-local tasks = import(dir + "async.nut")
+// Capture the directory while this file is the active import. Connections
+// may open later in another coroutine with no active script.
+local paths = import("system").paths
+local dir = paths.get("script_dir", GLib.path_get_dirname(__FILE__))
+local worker = GLib.build_filenamev([dir, "sqlite-worker.nut"])
+local wire = import(dir + "/wire.nut")
+local tasks = import(dir + "/async.nut")
 
 return class {
     _child = null
@@ -14,10 +18,11 @@ return class {
 
     function open(opt) {
         local exe = GLib.getenv("SQSQL_SQGI")
-        if (exe == null) exe = GLib.find_program_in_path("sqgi")
+        if (exe == null)
+            exe = "executable" in paths ? paths.executable : GLib.find_program_in_path("sqgi")
         if (exe == null) throw "SQL: set SQSQL_SQGI to the SQGI executable for async SQLite"
         local flags = Gio.SubprocessFlags.stdin_pipe | Gio.SubprocessFlags.stdout_pipe
-        _child = Gio.Subprocess.new([exe, dir + "sqlite-worker.nut"], flags)
+        _child = Gio.Subprocess.new([exe, worker], flags)
         _input = Gio.DataInputStream.new(_child.get_stdout_pipe())
         _output = _child.get_stdin_pipe()
         try { request([opt.database, opt.timeout]) }

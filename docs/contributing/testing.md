@@ -1,6 +1,6 @@
 # Run the tests
 
-Run commands from the repository root. Start with the [runtime setup](../start/install.md). The offline protocol tests need no database server. The SQLite tests need the native library, and the async tests also need the SQGI executable on the worker's search path.
+Run commands from the repository root. Start with the [runtime setup](../start/install.md). The offline protocol tests need no database server. The SQLite tests need the native library. Use SQGI 0.3.23 or later for the worker path test.
 
 ## Offline and SQLite tests
 
@@ -9,6 +9,7 @@ sqgicheck --summary sqsql.nut sqsql/*.nut tests/*.nut examples/*.nut
 sqgi tests/run.nut
 sqgi tests/sqlite.nut
 sqgi tests/async.nut
+python3 tests/worker_paths.py
 ~~~
 
 | Suite | What it checks |
@@ -16,9 +17,23 @@ sqgi tests/async.nut
 | `tests/run.nut` | Authentication, parameter validation, malformed messages, login and response truncation at every byte boundary, rollback failures and stream cleanup |
 | `tests/sqlite.nut` | Memory and file databases, competing writers, deferred constraint failures and handle cleanup |
 | `tests/async.nut` | Async SQLite, incomplete Gio streams and a lock that only the main loop can release |
+| `tests/worker_paths.py` | Relocated bytecode, conflicting local scripts, a relative SQLite file, and on Linux an explicit interpreter override and a competing executable on `PATH` |
 | `tests/live.nut` | All three servers, prepared statements, large results, error recovery, rollback and cancellation in sync and async code |
 
 SQLite and live tests share value checks for signed integer boundaries, SQL NULL positions, repeated column names and placeholders in literals. Shared async tests also exercise overlapping operations, transaction cancellation and expired handles.
+
+## Packaged worker
+
+After [building BookServer](../guides/squeeze.md#package-the-server), run the
+following on Linux. Supply either artifact or both. The Windows check needs
+Wine and uses a temporary prefix. The test starts the server outside the
+project with competing script and executable names, then checks both routes
+sequentially and concurrently.
+
+~~~sh
+python3 tests/book_server.py examples/squeeze/dist-linux-x86_64/BookServer.AppImage \
+    examples/squeeze/dist-windows-x86_64/BookServer/BookServer.exe
+~~~
 
 ## Local servers
 

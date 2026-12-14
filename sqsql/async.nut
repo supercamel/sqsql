@@ -3,7 +3,7 @@
 // rollback, framing and connection cleanup paths still run.
 local Gio = import("Gio")
 local GLib = import("GLib")
-local dir = GLib.path_get_dirname(getstackinfos(1).src) + "/"
+local dir = import("system").paths.get("script_dir", GLib.path_get_dirname(__FILE__)) + "/"
 local wire = import(dir + "wire.nut")
 
 local drive = async function(body) {

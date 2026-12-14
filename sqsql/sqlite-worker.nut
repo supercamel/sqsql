@@ -1,7 +1,9 @@
 // Private stdin/stdout protocol. One JSON line opens the database, then
 // each pair of SQL and parameters runs on that same connection until EOF.
 local GLib = import("GLib")
-local fromFD = import("system").os.name == "windows" ? "win32_new_fd" : "unix_new"
+local system = import("system")
+local dir = system.paths.get("script_dir", GLib.path_get_dirname(__FILE__))
+local fromFD = system.os.name == "windows" ? "win32_new_fd" : "unix_new"
 local input = GLib.IOChannel[fromFD](0)
 input.set_encoding(null)
 input.set_line_term("\n", 1)
@@ -19,7 +21,7 @@ while (true) {
     try {
         local args = sqgi.json.parse(line)
         if (db == null) {
-            local SQLite = import("sqlite.nut")
+            local SQLite = import(dir + "/sqlite.nut")
             db = SQLite({database = args[0], timeout = args[1]})
         } else {
             args[1].apply(@(v) typeof v == "array" ? casti2f(v[0]) : v)

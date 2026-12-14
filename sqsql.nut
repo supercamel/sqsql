@@ -1,7 +1,8 @@
 // sqsql | SQL client for SQGI Squirrel
-local path = getstackinfos(1).src.replace("\\", "/")
-local slash = path.rfind("/")
-local dir = (slash == null ? "" : path.slice(0, slash+1)) + "sqsql/"
+// SQLite drivers are loaded lazily, after this module has returned.
+local GLib = import("GLib")
+local root = import("system").paths.get("script_dir", GLib.path_get_dirname(__FILE__))
+local dir = root + "/sqsql/"
 local wire = import(dir + "wire.nut")
 local MySQL = import(dir + "mysql.nut")
 local Postgres = import(dir + "postgres.nut")

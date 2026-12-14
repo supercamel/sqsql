@@ -1,9 +1,8 @@
 // Load private introspection metadata without changing the application's GI search path.
 local Gio = import("Gio")
 local GLib = import("GLib")
-local path = getstackinfos(1).src.replace("\\", "/")
-local dir = GLib.path_get_dirname(path)
 local system = import("system")
+local dir = system.paths.get("script_dir", GLib.path_get_dirname(__FILE__))
 
 local function compile(name, libraries, source, target) {
     local compiler = GLib.find_program_in_path("g-ir-compiler")
