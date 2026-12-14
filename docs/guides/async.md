@@ -10,6 +10,8 @@ Run `sqgi examples/async.nut`. It prints `Dune` after the transaction commits an
 
 The GLib loop runs until the success or error handler calls `quit`. In a GTK application with a running main loop, call the library from an async function and let GTK drive the loop.
 
+In a [Squeeze route](squeeze.md), await the query inside the handler. Squeeze runs the loop and can serve other requests while the database is busy.
+
 ## Keep a session open
 
 Use `await sql.connectAsync(options)` to keep the same server session, temporary tables or in-memory database across calls. Await `close` when the session is finished. `isClosed` returns a boolean immediately.

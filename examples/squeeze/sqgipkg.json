@@ -1,0 +1,18 @@
+{
+  "schema_version": 3,
+  "name": "BookServer",
+  "id": "org.example.BookServer",
+  "entry": "main.nut",
+  "modules": ["squeeze", "sqsql"],
+  "targets": {
+    "linux": {
+      "packages": ["sqsql"],
+      "deb_packages": ["libsqlite3-0"]
+    },
+    "windows": {
+      "format": "dir",
+      "console": true,
+      "packages": ["sqsql"]
+    }
+  }
+}

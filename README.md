@@ -56,6 +56,8 @@ Server drivers use Gio async I/O. Async SQLite uses a persistent SQGI worker per
 
 ## Explore the library
 
+- [Package an app with sqgipkg3](docs/guides/packaging.md) for Linux or Windows.
+- [Query SQLite from a Squeeze route](docs/guides/squeeze.md) and package the server.
 - [Bind parameters and read results](docs/guides/queries.md) or [commit and roll back changes](docs/guides/transactions.md).
 - Check [data conversions](docs/reference/results.md), [errors and recovery](docs/reference/errors.md) and [driver limits](docs/reference/limits.md).
 - [Run the test suites](docs/contributing/testing.md), including TLS and Windows under Wine.

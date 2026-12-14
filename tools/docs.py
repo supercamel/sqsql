@@ -30,9 +30,11 @@ def on_page_markdown(markdown, *, page, config, **kwargs):
             raise ValueError(f"Example link mismatch in {page.file.src_uri}: {match[0]}")
         link = f"[{match[1]}]({config.repo_url}/blob/main/{match[1]})"
         code = source.read_text(encoding="utf-8").rstrip()
-        return f"{link}\n\n~~~squirrel\n{code}\n~~~"
+        language = "json" if source.suffix == ".json" else "squirrel"
+        return f"{link}\n\n~~~{language}\n{code}\n~~~"
 
-    markdown = re.sub(r"^\[(examples/[\w-]+\.nut)\]\(([^)]+)\)$", embed, markdown, flags=re.M)
+    example = r"^\[(examples/(?:[\w-]+/)*(?:[\w-]+\.nut|sqgipkg\.json))\]\(([^)]+)\)$"
+    markdown = re.sub(example, embed, markdown, flags=re.M)
     return re.sub(r"^~~~squirrel\n(.*?)^~~~$",
                   lambda m: highlight(m[1], SquirrelLexer(), HtmlFormatter(cssclass="codehilite")),
                   markdown, flags=re.M | re.S)

@@ -1,0 +1,18 @@
+{
+  "schema_version": 3,
+  "name": "BookDemo",
+  "id": "org.example.BookDemo",
+  "entry": "main.nut",
+  "modules": ["sqsql"],
+  "targets": {
+    "linux": {
+      "packages": ["sqsql"],
+      "deb_packages": ["libsqlite3-0"]
+    },
+    "windows": {
+      "format": "dir",
+      "console": true,
+      "packages": ["sqsql"]
+    }
+  }
+}

@@ -49,6 +49,8 @@ nav:
       - Write queries and read rows: guides/queries.md
       - Commit or roll back changes: guides/transactions.md
       - Async queries and cancellation: guides/async.md
+      - Package an app with sqgipkg3: guides/packaging.md
+      - Query a database from Squeeze: guides/squeeze.md
       - Troubleshooting: guides/troubleshooting.md
   - Reference:
       - API index: reference/api.md

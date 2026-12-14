@@ -24,7 +24,9 @@ sql.withConnection({driver = "sqlite"}, function(db) {
 })
 ~~~
 
-SQGI looks up `share/sqgi/sqsql/sqsql.nut` under the installation prefix. A local file with the same name takes precedence. Installed examples live in `share/doc/sqsql/examples/`. The package already contains compiled typelibs, so you can skip the source setup below.
+SQGI 0.3.17 and later look up `share/sqgi/sqsql/sqsql.nut` under the installation prefix. A local file with the same name takes precedence. Installed examples live in `share/doc/sqsql/examples/`. The package already contains compiled typelibs, so you can skip the source setup below.
+
+With the module installed, [package an application with sqgipkg3](../guides/packaging.md) or [serve an async query from Squeeze](../guides/squeeze.md).
 
 ## Install from source
 
@@ -44,7 +46,7 @@ my-app/
         ...driver files and GI metadata...
 ~~~
 
-In `main.nut`, write `local sql = import("sqsql.nut")`. The programs under `examples/` use `../sqsql.nut` because they live one directory deeper. No package manager or database command-line client is required.
+In `main.nut`, write `local sql = import("sqsql.nut")`. The scripts directly under `examples/` use `../sqsql.nut` because they live one directory deeper. You can run them without a package manager or database command-line client. The applications in `examples/package/` and `examples/squeeze/` use installed modules.
 
 ## Choose the runtime dependencies
 

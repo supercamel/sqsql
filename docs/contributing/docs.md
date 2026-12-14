@@ -35,6 +35,7 @@ Open [the local preview](http://127.0.0.1:8000/). Edits to Markdown and the runn
 - Use relative Markdown links for other handbook pages. Link to headings by their generated anchors.
 - Use a `~~~squirrel` fence for an SQGI snippet. The build hook highlights it locally.
 - To embed a runnable program on a page under `docs/guides/`, put `[examples/async.nut](../../examples/async.nut)` on its own line. Both the displayed filename and the relative link must refer to the same file. Edit the program in `examples/`.
+- Keep multi-file examples in a subdirectory of `examples/`. Embed each script and its manifest the same way, for example `[examples/package/sqgipkg.json](../../examples/package/sqgipkg.json)`. The hook highlights manifests as JSON.
 - The theme override is in `docs-theme/main.html`. The stylesheet, icon and copy button are in `docs/assets/`.
 
 ## Check the site

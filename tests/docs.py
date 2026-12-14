@@ -65,11 +65,17 @@ def main():
     for source in (ROOT / "docs").rglob("*.md"):
         dest = SITE / source.relative_to(ROOT / "docs").with_suffix("")
         page = pages[dest.with_suffix(".html") if source.stem == "index" else dest / "index.html"]
-        for example in re.findall(r"^\[(examples/[^]]+\.nut)\]\(", source.read_text(encoding="utf-8"), re.M):
-            expected = (ROOT / example).read_text(encoding="utf-8").rstrip()
+        for example in re.findall(r"^\[(examples/[^]]+\.(?:nut|json))\]\(", source.read_text(encoding="utf-8"), re.M):
+            path = ROOT / example
+            expected = path.read_text(encoding="utf-8").rstrip()
+            if path.name == "sqgipkg.json":
+                manifest = json.loads(expected)
+                assert (path.parent / manifest["entry"]).is_file(), f"Missing entry script in {example}"
             assert expected in page.blocks, f"Example changed in rendered {source}: {example}"
             embedded.add(example)
-    examples = {path.relative_to(ROOT).as_posix() for path in (ROOT / "examples").glob("*.nut")}
+    examples = {path.relative_to(ROOT).as_posix()
+                for pattern in ("*.nut", "*/*.nut", "*/sqgipkg.json")
+                for path in (ROOT / "examples").glob(pattern)}
     assert examples == embedded, f"Examples missing from the handbook: {examples - embedded}"
     print(f"PASS {count} searchable pages, {links} internal links and {len(embedded)} embedded examples")
 

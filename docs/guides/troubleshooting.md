@@ -10,6 +10,9 @@ Start by running `sqgi examples/first-query.nut` from the checkout if you use SQ
 | `install g-ir-compiler or provide …typelib` | Put the compiler and GLib GIR on the build machine or [ship the compiled metadata](../start/install.md#prepare-the-gi-metadata). |
 | SQLite library fails to load | Match the typelib to the operating system and verify that the SQLite and GLib libraries are available to the process. |
 | Sync SQLite works but async SQLite fails at startup | Set `SQSQL_SQGI` to the SQGI executable. Include `sqsql/sqlite-worker.nut` in the distribution. Check `sqgi examples/async.nut` in the same environment. |
+| `sqgipkg3` reports a missing module | Install sqsql in the build machine's SQGI prefix and [check the manifest](packaging.md#2-declare-the-module-and-runtime-files). |
+| `sqgicheck` reports `SQGI110` but `sqgi main.nut` works | The recursive checker in SQGI 0.3.19 can miss installed modules. Run `sqgicheck --no-recursive` with each app script as an argument, then verify the imports by running the app. |
+| A packaged app reports `failed to load script: sqsql/sqsql/sqlite-worker.nut` | Check the working directory when starting the worker. See the [Squeeze launcher](squeeze.md#package-the-server). |
 
 ## Opening a connection
 

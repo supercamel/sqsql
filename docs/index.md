@@ -20,6 +20,8 @@ You should see **Dune (1965)**. The two values travel separately from the SQL te
 | Read one value, several rows or a generated ID | [Write queries and read rows](guides/queries.md) |
 | Undo several changes together if one fails | [Commit or roll back changes](guides/transactions.md) |
 | Keep the main loop responsive | [Async queries and cancellation](guides/async.md) |
+| Ship an AppImage or a Windows app | [Package an app with sqgipkg3](guides/packaging.md) |
+| Look up a record in an HTTP handler | [Query a database from Squeeze](guides/squeeze.md) |
 | Find an option, method or return type | [API index](reference/api.md) |
 | Decide what to do after a failure | [Errors and recovery](reference/errors.md) and [troubleshooting](guides/troubleshooting.md) |
 
