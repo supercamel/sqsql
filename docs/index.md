@@ -11,10 +11,15 @@ With [SQGI and SQLite installed](start/install.md), run `sqgi examples/first-que
 
 You should see **Dune (1965)**. The two values travel separately from the SQL text. The aliases `title` and `year` become keys in the returned table. `withConnection` closes the connection when the callback finishes.
 
+## Try a complete app
+
+[Stockroom](https://github.com/supercamel/sqsql/tree/main/apps/stockroom) uses async SQLite, GTK 4 and an optional Squeeze dashboard. Run `sqgi main.nut --demo --dashboard` in the app directory to try a disposable inventory and read the totals in your browser.
+
 ## Choose a starting point
 
 | I want to… | Start here |
 |---|---|
+| Work with a coding agent | [SQGI skill and setup](https://sqgi.readthedocs.io/en/latest/agents/) and [sqsql topic index](https://sqsql.readthedocs.io/en/latest/llms.txt) |
 | Keep a catalogue in a local file | [Your first SQLite database](start/sqlite.md) |
 | Use an existing MySQL, MariaDB or PostgreSQL server | [Connect to a server](start/servers.md) |
 | Read one value, several rows or a generated ID | [Write queries and read rows](guides/queries.md) |

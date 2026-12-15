@@ -4,6 +4,8 @@ Use SQLite, MySQL, MariaDB and PostgreSQL from [SQGI Squirrel](https://github.co
 
 [**Documentation**](docs/index.md) · [Installation](docs/start/install.md) · [Runnable examples](examples/) · [API index](docs/reference/api.md)
 
+[Agent guide](AGENTS.md) · [SQGI skill](https://github.com/supercamel/sqgi/tree/master/skills/sqgi) · [Stockroom desktop app](apps/stockroom/README.md) · [llms.txt](llms.txt)
+
 ## Try it locally
 
 With [Ooblerg](docs/start/install.md#install-with-ooblerg), install the `sqsql` package and use `local sql = import("sqsql.nut")` from your application. The package includes the async SQLite worker and precompiled bindings.

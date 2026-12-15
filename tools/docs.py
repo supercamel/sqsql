@@ -35,6 +35,7 @@ def on_page_markdown(markdown, *, page, config, **kwargs):
 
     example = r"^\[(examples/(?:[\w-]+/)*(?:[\w-]+\.nut|sqgipkg\.json))\]\(([^)]+)\)$"
     markdown = re.sub(example, embed, markdown, flags=re.M)
+    page.source_markdown = markdown
     return re.sub(r"^~~~squirrel\n(.*?)^~~~$",
                   lambda m: highlight(m[1], SquirrelLexer(), HtmlFormatter(cssclass="codehilite")),
                   markdown, flags=re.M | re.S)

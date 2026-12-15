@@ -1,0 +1,34 @@
+# sqsql
+
+> Query SQLite, PostgreSQL, MariaDB and MySQL from SQGI Squirrel. Import sqsql.nut, bind values as parameters and use scoped connections. Await one operation at a time on each async connection.
+
+## Start here
+
+- [Install](https://sqsql.readthedocs.io/en/latest/start/install/)
+- [SQLite in memory](https://sqsql.readthedocs.io/en/latest/start/sqlite/)
+- [Server databases](https://sqsql.readthedocs.io/en/latest/start/servers/)
+- [Queries and parameters](https://sqsql.readthedocs.io/en/latest/guides/queries/)
+- [Transactions](https://sqsql.readthedocs.io/en/latest/guides/transactions/)
+- [Async and cancellation](https://sqsql.readthedocs.io/en/latest/guides/async/)
+- [Run the tests](https://sqsql.readthedocs.io/en/latest/contributing/testing/)
+
+## Build an app
+
+- [Squeeze routes](https://sqsql.readthedocs.io/en/latest/guides/squeeze/)
+- [Package SQLite and workers](https://sqsql.readthedocs.io/en/latest/guides/packaging/)
+- [Patchbay issue tracker](https://github.com/supercamel/squeeze/tree/main/apps/patchbay)
+- [Stockroom sources](https://github.com/supercamel/sqsql/tree/main/apps/stockroom)
+- [SQGI language and tools](https://sqgi.readthedocs.io/en/latest/llms.txt)
+- [Squeeze HTTP](https://squeeze.readthedocs.io/en/latest/llms.txt)
+
+## Contracts
+
+- [API](https://sqsql.readthedocs.io/en/latest/reference/api/)
+- [Connections](https://sqsql.readthedocs.io/en/latest/reference/connections/)
+- [Result types](https://sqsql.readthedocs.io/en/latest/reference/results/)
+- [Errors](https://sqsql.readthedocs.io/en/latest/reference/errors/)
+- [Driver limits](https://sqsql.readthedocs.io/en/latest/reference/limits/)
+
+## Optional
+
+- [Full handbook in Markdown](https://sqsql.readthedocs.io/en/latest/llms-full.txt)

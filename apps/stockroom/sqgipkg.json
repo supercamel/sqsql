@@ -1,0 +1,12 @@
+{
+  "schema_version": 3,
+  "name": "Stockroom",
+  "id": "org.example.Stockroom",
+  "entry": "main.nut",
+  "features": ["gtk4"],
+  "modules": ["sqsql", "squeeze"],
+  "targets": {
+    "linux": { "packages": ["sqsql"], "deb_packages": ["libsqlite3-0"] },
+    "windows": { "format": "dir", "packages": ["sqsql"] }
+  }
+}

@@ -5,3 +5,4 @@ sqsql/*.typelib
 /build/
 /examples/*/dist-*/
 __pycache__/
+/apps/*/dist-*/
