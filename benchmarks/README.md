@@ -16,6 +16,25 @@ The script builds SQGI twice in a fresh folder under `build/`. The first build c
 
 The default module prefix is `/usr/local`. For the test host's packaged layout, use `SQGI_PREFIX=/usr`. Profile data is specific to the build and these workloads. Record the compiler, source revisions and JIT settings alongside any comparison. The training timings include instrumentation and warm caches. Measure the finished executable separately against the live database.
 
+## Check proxy response performance
+
+Run this separate benchmark from the sqsql checkout with an adjacent Squeeze checkout.
+
+```sh
+SQGI_JIT=0 sqgi benchmarks/sqgi/proxy-policy.nut "$PWD/../squeeze" 48000
+SQGI_JIT=1 sqgi benchmarks/sqgi/proxy-policy.nut "$PWD/../squeeze" 48000
+```
+
+The benchmark alternates anonymous and cookie-bearing requests on one policy instance.
+It parses upstream fields, applies Squeeze's proxy response policy and serializes
+the headers. It checks the cache directive and browser headers before warmup
+and compares every response against the expected bytes for that request.
+The timer excludes 1,800 warmup responses. Divide elapsed microseconds by
+the response count to compare builds with the same JIT setting.
+
+This measures local response processing only. Use the HTTPS benchmark below
+for server throughput, including TLS, network and database work.
+
 ## Local setup
 
 Use a disposable database with permission to create the `public.books` table. The 10,000-row fixture refuses to replace an existing table. The server role only needs permission to connect, use the schema and select from the table.
@@ -80,9 +99,26 @@ For public HTTPS comparisons on a dedicated test machine, keep the application o
 
 All three benchmark apps use a 3,000 requests/s budget with a 3,200-request burst. The Go proxy has the same global budget, eight concurrent HTTP/2 streams per connection and up to eight idle upstream connections. Express and both Go processes match Squeeze's 100-request HTTP/1.1 connection lifetime. A Squeeze proxy's normal limits may reject requests below these rates. Record any test overrides and restore them afterwards.
 
-To isolate backend performance, hold the HTTPS proxy constant and change only the app listening on port 18081. The Express comparison used the same Go proxy for all three backends. A full-stack Squeeze run includes the cost of the Squeeze proxy, so report it separately.
+## Public HTTPS comparisons
 
-For the public comparison, use 16 workers for HTTP/1.1 and eight with `hey -h2` for HTTP/2. Include a fixed-size 8,000-request HTTP/1.1 sample. Count only successful responses in throughput, include any missing attempts, and report latency percentiles alongside CPU use. A network round trip limits the rate of a fixed number of outstanding requests. To locate a CPU bottleneck, divide CPU time used by each service by successful responses and repeat with just one tier replaced.
+Include Go and Express in every report. Run the proxies, apps and PostgreSQL on the same dedicated server. Send HTTPS requests from a separate client machine over the public network. Keep PostgreSQL on its local socket.
+
+Run each application behind both Squeeze and Go. Compare the complete SQGI, Squeeze and sqsql stack with the complete Go and pgx stack. Compare applications behind a common proxy to measure how the choice of application affects the result. To measure the effect of the proxy, keep Express and pg fixed and switch proxies. Repeat with the SQGI and Go applications to see whether the effect depends on the backend. Record the binaries, module revisions, machine settings and JIT mode for each process.
+
+Run the two samples for each application back to back. In the schedule below, **S** means Squeeze first and **G** means Go first. Each combination appears once in each of the six positions. Start fresh processes and check the endpoints before each sample.
+
+| Round | First pair | Second pair | Third pair |
+|---|---|---|---|
+| 1 | Express (S) | SQGI (G) | Go (S) |
+| 2 | SQGI (S) | Go (G) | Express (G) |
+| 3 | Go (S) | Express (S) | SQGI (G) |
+| 4 | Express (G) | SQGI (S) | Go (G) |
+| 5 | SQGI (G) | Go (S) | Express (S) |
+| 6 | Go (G) | Express (G) | SQGI (S) |
+
+For the primary comparison, use 16 HTTP/1.1 workers with one HTTPS connection each. Reconnect on server close. Warm up with 320 requests, then time 8,000 requests to `/bench/books/42` with no retries. Check every status, JSON body, `Cache-Control: no-store` and database timing header. Reconcile the primary key scan count with the timed requests, warmups and separate smoke checks. Report HTTP/2 separately using eight workers.
+
+Divide successful requests by total elapsed time and report missing or incorrect responses. Publish per-round rates, the median rate, p50, p95 and p99 latency, and CPU time per successful lookup for each service. Within each pair, divide the Squeeze rate by the Go proxy rate and subtract one. Report the median of these percentage changes alongside the individual rates. Keep connection setup in the total and report timings on reused connections separately. Network latency and CPU time shared with other services can affect the observed throughput. Keep profiling and local JIT timings separate from the public samples.
 
 ## Measure the database clients alone
 

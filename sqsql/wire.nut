@@ -59,6 +59,7 @@ local Reader = class {
     }
 
     function skip(n) {
+        if (typeof n != "integer") throw "SQL: invalid field width"
         if (n < 0 || n > end - pos) throw "SQL: truncated field"
         pos += n
     }
@@ -75,6 +76,7 @@ local Reader = class {
     }
 
     function little(width) {
+        if (typeof width != "integer") throw "SQL: invalid field width"
         if (width < 0 || width > end - pos) throw "SQL: truncated integer"
         local n = 0
         for (local i = 0; i < width; i++) n = n | (data[pos++] << (8 * i))
@@ -82,6 +84,7 @@ local Reader = class {
     }
 
     function big(width) {
+        if (typeof width != "integer") throw "SQL: invalid field width"
         if (width < 0 || width > end - pos) throw "SQL: truncated integer"
         local n = 0
         for (local i = 0; i < width; i++) n = (n << 8) | data[pos++]
@@ -154,6 +157,11 @@ local function openSocket(opt) {
 
 local maxMessageSize = 64 * 1024 * 1024
 
+// Read a complete network-order word without advancing either cursor.
+local function uint32be(data, p) {
+    return (data[p] << 24) | (data[p+1] << 16) | (data[p+2] << 8) | data[p+3]
+}
+
 local Stream = class {
     io = null
     input = null
@@ -218,23 +226,55 @@ local Stream = class {
         return input.read_bytes(n, cancel).get_data()
     }
 
-    // PostgreSQL frames have a one-byte tag and a four-byte network-order
-    // size. The size includes its own four bytes but excludes the tag.
+    // Replace an exhausted buffer only after the read succeeds. An empty
+    // GBytes may expose a null data pointer.
+    function _refill(n) {
+        local limit = _ahead || n > 65536 ? 65536 : n
+        local data = chunk(limit)
+        local size = data == null ? 0 : data.len()
+        if (!size) throw "SQL: unexpected end of stream"
+        if (size > limit) throw "SQL: oversized stream read"
+        _data = data
+        _pos = 0
+        return size
+    }
+
     function readPostgresMessage(reader) {
         local data = _data, p = _pos
-        if (data.len() - p < 5) {
-            data = read(5)
+        local available = data.len() - p
+        if (!available) {
+            available = _refill(5)
+            data = _data
             p = 0
-        } else _pos = p + 5
-        local size = (data[p+1] << 24) | (data[p+2] << 16) | (data[p+3] << 8) | data[p+4]
-        readInto(reader, size - 4)
+        }
+        if (available < 5) {
+            local header = read(5)
+            readInto(reader, uint32be(header, 1) - 4)
+            return header[0]
+        }
+
+        // The length includes its own four bytes, but not the tag. Check it
+        // before consuming the buffered header or replacing the old reader.
+        local n = uint32be(data, p + 1) - 4
+        if (n < 0 || n > maxMessageSize) throw "SQL: invalid message size"
+        local start = p + 5
+        if (n <= available - 5) {
+            local end = start + n
+            reader.data = data
+            reader.pos = start
+            reader.end = end
+            _pos = end
+        } else {
+            _pos = start
+            readInto(reader, n)
+        }
         return data[p]
     }
 
     // Borrow a contiguous range from the immutable input string. Packets
     // spanning multiple reads still go through the same reassembly path.
     function readInto(reader, n) {
-        if (n >= 0 && n <= maxMessageSize && n <= _data.len() - _pos) {
+        if (typeof n == "integer" && n >= 0 && n <= maxMessageSize && n <= _data.len() - _pos) {
             reader.data = _data
             reader.pos = _pos
             _pos += n
@@ -247,25 +287,25 @@ local Stream = class {
     }
 
     function read(n) {
-        if (n < 0 || n > maxMessageSize) throw "SQL: invalid message size"
+        if (typeof n != "integer" || n < 0 || n > maxMessageSize) throw "SQL: invalid message size"
         if (!n) return ""
-        local parts = null
+        // A single split only needs one concatenation. Use a list for
+        // longer reads to avoid repeatedly copying the assembled prefix.
+        local first = null, parts = null
         while (true) {
-            if (_pos == _data.len()) {
-                // An empty GBytes may expose a null data pointer.
-                local data = chunk(_ahead || n > 65536 ? 65536 : n)
-                if (data == null || !data.len()) throw "SQL: unexpected end of stream"
-                _data = data
-                _pos = 0
-            }
             local available = _data.len() - _pos
+            if (!available) available = _refill(n)
             if (n <= available) {
                 _pos += n
                 local last = _data.slice(_pos - n, _pos)
-                return parts == null ? last : parts.append(last).join("")
+                if (first == null) return last
+                return parts == null ? first + last : parts.append(last).join("")
             }
-            if (parts == null) parts = []
-            parts.append(_data.slice(_pos))
+            if (first == null) first = _data.slice(_pos)
+            else {
+                if (parts == null) parts = [first]
+                parts.append(_data.slice(_pos))
+            }
             _pos += available
             n -= available
         }

@@ -1,5 +1,6 @@
 local sql = import("../sqsql.nut")
 local tasks = import("../sqsql/async.nut")
+local wire = import("../sqsql/wire.nut")
 local GLib = import("GLib")
 local Gio = import("Gio")
 local checkAsync = import("async-checks.nut")
@@ -8,18 +9,27 @@ checkAsync({driver = "sqlite"}, async function(fails) {
     // Reassemble a split length and a binary body on both runtime APIs.
     foreach (direct in [true, false]) {
         local parts = ["\0\0", "\0\x03" + "a\0", "\xff", ""]
+        local pending = null
+        local function nextPart() {
+            if (pending != null) {
+                assert(pending.left() == 2 && pending.data[pending.pos] == 0)
+                pending = null
+            }
+            return parts.remove(0)
+        }
         local io = {
             function get_input_stream() { return this }
             function get_output_stream() { return null }
             async function read_bytes_async(n, priority) {
                 assert(!direct && n == 65536 && priority == 0)
-                return GLib.Bytes.new(parts.remove(0))
+                await sqgi.sleep(0)
+                return GLib.Bytes.new(nextPart())
             }
         }
         if (direct) io.read_string_async <- async function(n) {
             assert(n == 65536)
             await sqgi.sleep(0)
-            return parts.remove(0)
+            return nextPart()
         }
         local stream = tasks.Stream(io, {socket = null, cancellable = null})
         stream.buffer()
@@ -29,6 +39,38 @@ checkAsync({driver = "sqlite"}, async function(fails) {
             stream.read(1)
         }), "unexpected end of stream")
         assert(!parts.len())
+
+        // Split the header and payload at each byte. The following incomplete
+        // message must not replace the reader while the coroutine is suspended.
+        local body = "a\0\xff", frame = "D\0\0\0\x07" + body
+        for (local cut = 1; cut < frame.len(); ++cut) {
+            parts = [frame.slice(0, cut), frame.slice(cut) + frame.slice(0, -1), ""]
+            local reader = wire.Reader()
+            await fails(tasks.connect(function() {
+                assert(stream.readPostgresMessage(reader) == 'D')
+                assert(reader.left() == body.len() && reader.byte() == 'a')
+                pending = reader
+                stream.readPostgresMessage(reader)
+            }), "unexpected end of stream")
+            assert(pending == null && !parts.len() && reader.take(reader.left()) == body.slice(1))
+            reader.finish()
+        }
+
+        // Deliver a byte at a time, then reject a split length without
+        // fetching a body or disturbing the previous binary result.
+        foreach (length in ["\0\0\0\x03", "\x04\0\0\x05"]) {
+            foreach (byte in frame + "D" + length) parts.append(byte.tochar())
+            parts.append("unread")
+            local reader = wire.Reader()
+            await fails(tasks.connect(function() {
+                assert(stream.readPostgresMessage(reader) == 'D')
+                assert(reader.byte() == 'a')
+                stream.readPostgresMessage(reader)
+            }), "invalid message size")
+            assert(parts.len() == 1 && parts.remove(0) == "unread")
+            assert(reader.take(reader.left()) == body.slice(1))
+            reader.finish()
+        }
     }
 
     // Run the actual coroutine driver with a deterministic short writer.

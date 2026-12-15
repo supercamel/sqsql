@@ -128,6 +128,16 @@ local packet = wire.Reader()
 assert(packets.read(1) == "!")
 packets.readInto(packet, 3)
 throws(@() packet.cstring(), "missing string terminator")
+// Reject even integral floats. A fractional field width used to leave a
+// fractional offset or consume one more byte than the caller requested.
+foreach (width in [1.5, 0.0, 1.0, null, false, "1"]) {
+    local start = packet.pos
+    throws(@() packet.skip(width), "invalid field width")
+    throws(@() packet.take(width), "invalid field width")
+    throws(@() packet.big(width), "invalid field width")
+    throws(@() packet.little(width), "invalid field width")
+    assert(typeof packet.pos == "integer" && packet.pos == start && packet.left() == 3)
+}
 foreach (width in [-1, 4, 9223372036854775807]) {
     throws(@() packet.take(width), "truncated field")
     throws(@() packet.big(width), "truncated integer")
@@ -170,6 +180,68 @@ for (local cut = 0; cut <= frames.len(); ++cut) {
     packet.finish()
     channel.close()
 }
+
+// A 65,537-byte body needs more than 16 length bits and crosses a buffer
+// boundary. Preserve the trailing NUL and 0xff without taking the next tag.
+local largeBody = payload.slice(0, 65537)
+local largeFrames = wire.Stream(replay("D\0\x01\0\x05" + largeBody + ready).io,
+    {socket = null, cancellable = null})
+largeFrames.buffer()
+assert(largeFrames.readPostgresMessage(packet) == 'D')
+assert(packet.take(packet.left()) == largeBody)
+packet.finish()
+assert(largeFrames.readPostgresMessage(packet) == 'Z' && packet.byte() == 'I')
+packet.finish()
+largeFrames.close()
+
+// Reject an invalid length before consuming a buffered header. The reader
+// must keep its previous bounds and contents, including on a short body.
+local maxBody = 64 * 1024 * 1024
+local function checkBadFrame(size, prefetched) {
+    local header = "D" + wire.be(size, 4)
+    local peer = replay(prefetched ? pg("D", binary) + header : header)
+    local channel = wire.Stream(peer.io, {socket = null, cancellable = null})
+    channel.buffer()
+    local reader = wire.Reader(binary)
+    if (prefetched) assert(channel.readPostgresMessage(reader) == 'D')
+    assert(reader.byte() == 0)
+    local data = reader.data, pos = reader.pos, end = reader.end
+    // Exactly the limit is a valid declaration. No body bytes were supplied.
+    local reason = size == maxBody + 4 ? "unexpected end of stream" : "invalid message size"
+    throws(@() channel.readPostgresMessage(reader), reason)
+    assert(reader.data == data && reader.pos == pos && reader.end == end)
+    assert(reader.take(reader.left()) == binary.slice(1))
+    if (size != maxBody + 4) assert(channel.read(5) == header)
+    channel.close()
+}
+foreach (size in [0, 1, 2, 3, maxBody + 4, maxBody + 5, 0x80000000, 0xffffffff]) {
+    checkBadFrame(size, false)
+    checkBadFrame(size, true)
+}
+
+// A faulty transport must not supply extra bytes before the TLS switch.
+local Overread = class extends wire.Stream {
+    constructor() {}
+    function chunk(n) {
+        assert(n == 1)
+        return "S!"
+    }
+}
+local exact = Overread()
+throws(@() exact.read(1), "oversized stream read")
+assert(exact._data == "" && exact._pos == 0)
+
+// A fractional byte count must never turn the next packet offset into a float.
+local counted = wire.Stream(replay("!abc").io, {socket = null, cancellable = null})
+counted.buffer()
+assert(counted.read(1) == "!")
+foreach (n in [null, false, "1", 0.5, 1.0, -1, maxBody + 1, 9223372036854775807]) {
+    throws(@() counted.readInto(packet, n), "invalid message size")
+    throws(@() counted.read(n), "invalid message size")
+    packet.finish()
+}
+assert(counted.read(3) == "abc")
+counted.close()
 
 local pgStart = pg("1", "") + pg("2", "")
 local pgFields = pg("T", "\0\x04" + pgColumn("n", 20) + pgColumn("n", 16) +
